@@ -16,3 +16,6 @@ test_results/
 analysis/*_files/
 analysis/*.html
 renv/library/
+data/
+analysis/data/
+archive/

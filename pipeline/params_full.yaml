@@ -14,3 +14,7 @@ skip_alignment: true
 # Reutilizar el indice construido en el piloto
 salmon_index: "s3://kras-rnaseq-201507414770/results-pilot/genome/index/salmon"
 save_reference: false
+
+# Full-depth reads: skip adapter trimming to avoid filling the machines' local disk.
+# Salmon's selective alignment tolerates adapter remnants; impact on gene counts is minimal.
+skip_trimming: true

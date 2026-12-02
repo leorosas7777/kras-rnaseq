@@ -1,0 +1,13 @@
+sample,fastq_1,fastq_2,strandedness
+SRR8615598,s3://kras-rnaseq-201507414770/fastq-full/SRR8615598_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615598_2.fastq.gz,auto
+SRR8615610,s3://kras-rnaseq-201507414770/fastq-full/SRR8615610_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615610_2.fastq.gz,auto
+SRR8615612,s3://kras-rnaseq-201507414770/fastq-full/SRR8615612_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615612_2.fastq.gz,auto
+SRR8615640,s3://kras-rnaseq-201507414770/fastq-full/SRR8615640_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615640_2.fastq.gz,auto
+SRR8615698,s3://kras-rnaseq-201507414770/fastq-full/SRR8615698_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615698_2.fastq.gz,auto
+SRR8615805,s3://kras-rnaseq-201507414770/fastq-full/SRR8615805_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615805_2.fastq.gz,auto
+SRR8615813,s3://kras-rnaseq-201507414770/fastq-full/SRR8615813_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615813_2.fastq.gz,auto
+SRR8615818,s3://kras-rnaseq-201507414770/fastq-full/SRR8615818_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615818_2.fastq.gz,auto
+SRR8615897,s3://kras-rnaseq-201507414770/fastq-full/SRR8615897_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615897_2.fastq.gz,auto
+SRR8615905,s3://kras-rnaseq-201507414770/fastq-full/SRR8615905_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615905_2.fastq.gz,auto
+SRR8615944,s3://kras-rnaseq-201507414770/fastq-full/SRR8615944_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615944_2.fastq.gz,auto
+SRR8615963,s3://kras-rnaseq-201507414770/fastq-full/SRR8615963_1.fastq.gz,s3://kras-rnaseq-201507414770/fastq-full/SRR8615963_2.fastq.gz,auto

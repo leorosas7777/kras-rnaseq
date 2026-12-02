@@ -26,7 +26,8 @@ process FASTQ_DUMP {
     tuple val(srr), path("${srr}_1.fastq.gz"), path("${srr}_2.fastq.gz")
 
     script:
-    def limit = params.max_spots ? "-X ${params.max_spots}" : ""
+        
+    def limit = (params.max_spots as Long) > 0 ? "-X ${params.max_spots}" : ""
     """
     fastq-dump --split-files --gzip ${limit} ${srr}
     """

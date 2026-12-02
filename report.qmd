@@ -1,0 +1,219 @@
+---
+title: "KRAS-associated expression programs in lung adenocarcinoma cell lines"
+author: "Leonardo Rosas"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    code-fold: true
+    embed-resources: true
+    theme: cosmo
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r setup}
+# The report only reads outputs produced by analysis/R/01-05; nothing heavy is recomputed here.
+library(SummarizedExperiment)
+library(knitr)
+fig <- function(f) knitr::include_graphics(file.path("analysis/figures", f))
+```
+
+## 1. Question
+
+Which transcriptional programs distinguish *KRAS*-mutant from *KRAS*-wild-type lung
+adenocarcinoma (LUAD) cell lines? The goal is not only to list genes, but to show that the
+data and the pipeline recover known biology before interpreting new signals.
+
+## 2. Data and infrastructure
+
+- **Expression data:** CCLE RNA-seq (SRA BioProject PRJNA523380), paired-end FASTQ.
+- **Annotations:** DepMap `Model.csv` (lineage, sex) and `OmicsSomaticMutations.csv` (mutations).
+- **Processing:** nf-core/rnaseq 3.27.0, Salmon selective alignment on GENCODE v50 (GRCh38),
+  gene-level counts aggregated with tximport.
+- **Compute:** AWS Batch (On-Demand EC2) and S3, provisioned with Terraform (`infra/`).
+  The Nextflow orchestrator runs as a Batch *head job* with its own IAM role, using Wave and
+  Fusion for container and S3 access, and an S3 cloud cache so `-resume` works across runs.
+
+## 3. Sample selection
+
+KRAS-mutant lines carry a G12, G13 or Q61 hotspot. Wild-type (WT) lines carry no
+KRAS/NRAS/BRAF hotspot; lines with other RAS-pathway hotspots were excluded as ambiguous.
+
+```{r selection}
+funnel <- data.frame(
+  step = c("Lung models in DepMap", "Lung adenocarcinoma", "With public RNA-seq",
+           "Classified (27 KRAS_mut, 43 WT; 5 excluded)", "Processed at full depth"),
+  n    = c(269, 98, 75, 70, 47))
+kable(funnel, col.names = c("Step", "Cell lines"))
+
+se <- readRDS("analysis/data/se_full47.rds")
+kable(table(KRAS = se$kras_status, Batch = se$part),
+      caption = "Samples per group and processing batch")
+```
+
+Every batch contains both groups, so batch is not confounded with KRAS status and can be
+adjusted for in the model.
+
+## 4. Quality control
+
+```{r qc}
+cts <- round(as.matrix(assay(se, "counts")))
+lib <- colSums(cts) / 1e6
+kable(t(round(summary(lib), 1)), caption = "Reads assigned to genes (millions)")
+
+gene_chr <- read.delim("data/raw/gene_chr.tsv", header = FALSE, col.names = c("chr", "gene_id"))
+chr      <- gene_chr$chr[match(rownames(cts), gene_chr$gene_id)]
+by_chr   <- sweep(rowsum(cts, chr), 2, colSums(cts), "/") * 100
+chr_rng  <- t(apply(by_chr[c("chr1", "chr6", "chr12", "chr17", "chr22", "chrX"), ], 1, range))
+kable(round(chr_rng, 1), col.names = c("min %", "max %"),
+      caption = "Share of counts per chromosome across the 47 samples")
+```
+
+```{r pca, fig.cap = "PCA of variance-stabilized counts (top 500 variable genes)"}
+fig("pca_full47.png")
+```
+
+The PCA shows a diffuse cloud (PC1 16%, PC2 10%) with no curved structure. Batch explains
+little of PC1 (R² = 0.15) and is included as a covariate; KRAS status explains even less
+(R² = 0.07), as expected for heterogeneous cell lines.
+
+### 4.1 Lesson learned: truncated reads
+
+A first version used only the first 30 million reads per sample. CCLE FASTQ files are derived
+from coordinate-sorted BAMs, so the "first N reads" covered only the first chromosomes,
+truncated at a different point in each sample. This produced a horseshoe-shaped PCA
+(PC1 = 71%) driven by where each file was cut, with chromosomes 12, 17, 22 and X almost
+absent (KRAS lies on chr12). Re-processing full-depth reads removed the artifact, and the
+per-chromosome table above is now kept as a standard check.
+
+## 5. Sample identity
+
+```{r identity, fig.cap = "XIST vs RPS4Y1 (chrY), coloured by DepMap-annotated sex"}
+fig("identity_sex.png")
+val <- read.csv("analysis/results/validation_per_sample.csv")
+kable(table(Sex = val$sex, useNA = "ifany"))
+```
+
+<!-- TODO: one sentence describing concordance after inspecting the figure,
+     noting that some tumour lines lose chrY or XIST expression. -->
+
+## 6. Differential expression
+
+DESeq2 with design `~ part + kras_status` (WT as reference), Salmon length offsets,
+genes with ≥10 counts in ≥10 samples (26,567 genes). Log2 fold changes are shrunken with
+apeglm; the Wald statistic is kept for ranking.
+
+```{r de}
+de  <- read.csv("analysis/results/deseq2_kras_mut_vs_wt.csv")
+sig <- !is.na(de$padj) & de$padj < 0.05
+kable(data.frame(direction = c("Up in KRAS_mut", "Down in KRAS_mut"),
+                 genes = c(sum(sig & de$stat > 0), sum(sig & de$stat < 0))),
+      caption = "Genes with adjusted p < 0.05")
+kable(head(de[, c("symbol", "log2FC", "stat", "padj")], 15), digits = 3,
+      caption = "Top 15 genes by adjusted p-value")
+```
+
+```{r volcano, fig.cap = "Volcano plot (shrunken log2FC); MAPK target genes labelled"}
+fig("volcano_kras.png")
+```
+
+Several top hits (for example *MAGEA10*, *CTAG2*, *MAGEA9B*) are cancer-testis antigens that
+are strongly expressed in a subset of WT lines and silent elsewhere. Their Wald p-values are
+small, but apeglm shrinks their fold change towards zero, flagging them as driven by a few
+samples rather than as group-wide differences.
+
+## 7. Validation
+
+### 7.1 MAPK output genes do not separate the groups
+
+```{r mapk}
+mapk <- c("DUSP6", "DUSP4", "SPRY2", "SPRY4", "ETV4", "ETV5", "PHLDA1")
+kable(de[de$symbol %in% mapk, c("symbol", "log2FC", "stat", "padj")], digits = 3)
+```
+
+The WT group is not "pathway-off": it contains lines driven by other oncogenes (e.g. EGFR,
+ALK, MET) that also activate MAPK signalling. The comparison is therefore *KRAS-driven vs
+other-driver* lines, and canonical ERK targets are expected to be similar in both.
+
+### 7.2 Known co-mutations are recovered
+
+```{r comut}
+kable(table(KRAS = val$kras_status, KEAP1 = val$keap1), caption = "KEAP1 mutation")
+kable(table(KRAS = val$kras_status, STK11 = val$stk11), caption = "STK11 mutation")
+```
+
+KEAP1 and STK11 mutations are enriched in KRAS-mutant lines, reproducing the co-mutation
+pattern described in LUAD.
+
+### 7.3 Positive control: NRF2 activity tracks KEAP1 status
+
+```{r nrf2, fig.cap = "Mean z-score of NRF2 target genes by KEAP1 mutation status"}
+fig("nrf2_by_keap1.png")
+```
+
+When samples are grouped by the relevant variable, the expected biology appears clearly:
+KEAP1-mutant lines show higher NRF2 target expression. The pipeline therefore detects known
+signals, and their weakness in the KRAS comparison reflects dilution, not a technical failure.
+
+## 8. Pathway analysis
+
+Hallmark gene sets (MSigDB) tested with fgsea on the DESeq2 Wald statistic.
+
+```{r gsea, fig.cap = "Hallmarks with adjusted p < 0.05 (positive NES = higher in KRAS_mut)"}
+fig("gsea_hallmarks.png")
+```
+
+```{r kras-up, fig.cap = "Running enrichment score for HALLMARK_KRAS_SIGNALING_UP"}
+fig("gsea_kras_up.png")
+```
+
+`KRAS_SIGNALING_UP` is not significant: its genes accumulate at both ends of the ranking,
+consistent with a set derived from other tissues that mixes immune and stromal genes.
+`KRAS_SIGNALING_DN` (genes repressed by KRAS) is lower in KRAS-mutant lines, in the
+direction expected for active KRAS signalling.
+
+### 8.1 Sensitivity to KEAP1/STK11 co-mutations
+
+```{r sensitivity}
+cmp <- read.csv("analysis/results/gsea_sensitivity_keap1_stk11.csv")
+cmp <- cmp[cmp$padj_base < 0.05, ]
+cmp$robust <- ifelse(cmp$padj_adj < 0.05 & sign(cmp$NES_adj) == sign(cmp$NES_base), "yes", "no")
+cmp$pathway <- sub("HALLMARK_", "", cmp$pathway)
+kable(cmp[order(-abs(cmp$NES_base)), ], digits = 3, row.names = FALSE,
+      caption = "NES before and after adjusting for KEAP1 and STK11 (design ~ part + keap1 + stk11 + kras_status)")
+```
+
+## 9. Conclusions and limitations
+
+**Conclusions**
+
+- Independently of KEAP1/STK11 co-mutations, KRAS-mutant LUAD lines show stronger
+  proliferation programs (E2F, G2M, MYC targets, mitotic spindle) and epithelial-mesenchymal
+  transition, and weaker epithelial differentiation programs (Hallmark "estrogen response"
+  sets, which in lung lines largely capture differentiated-epithelium genes).
+- Genes normally repressed by KRAS are lower in KRAS-mutant lines.
+- Unfolded protein response and TNFα/NF-κB signals lose significance after adjustment, so they
+  are at least partly attributable to co-mutations rather than KRAS itself.
+
+**Limitations**
+
+- Cell lines lack the tumour microenvironment and have adapted to culture.
+- 47 of 70 eligible lines were processed, reducing statistical power.
+- Co-mutations were annotated as any mutation, without filtering for functional impact.
+- The WT group is heterogeneous in its oncogenic drivers; a driver-matched comparison
+  (e.g. KRAS vs EGFR) would sharpen the contrast.
+
+## 10. Reproducibility
+
+- Infrastructure: Terraform (`infra/`), AWS Batch + S3 in us-east-2.
+- Pipeline: Nextflow 26.10.5, nf-core/rnaseq 3.27.0 (`pipeline/`, launched with
+  `scripts/launch_head.sh`).
+- Analysis: `analysis/R/01_load_counts.R` to `05_validation.R`, run in order.
+
+```{r session}
+sessionInfo()
+```
